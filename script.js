@@ -238,9 +238,11 @@
       hero = $("#home");
     if (!anc || !st || !hk || !cd || !hero) return;
 
+    var EXTRA = 76; /* tambahan panjang tali, ±2 cm (38 = ±1 cm) */
+
     var L = 170,
-      LMAX = L * 1.3 /* tali tidak bisa lebih panjang dari ini */,
-      YMIN = L * 0.3 /* kartu tidak bisa naik di atas batas ini */,
+      LMAX = L * 1.5 /* batas melar tali */,
+      YMIN = L * 0.3 /* batas atas kartu */,
       VMAX = 1800 /* batas kecepatan lemparan */,
       P = { x: 150, y: 90 },
       V = { x: 0, y: 0 },
@@ -252,8 +254,14 @@
       pv = 0;
 
     function gl() {
-      L = parseFloat(getComputedStyle(hero).getPropertyValue("--sl")) || 170;
-      LMAX = L * 1.3;
+      hero.style.removeProperty("--sl"); /* baca nilai asli dari CSS dulu */
+      var raw = getComputedStyle(hero).getPropertyValue("--sl").trim(),
+        base = parseFloat(raw) || 170;
+      L = base + EXTRA;
+      /* tali di CSS ikut memanjang lewat variabel yang sama */
+      if (isFinite(parseFloat(raw)))
+        hero.style.setProperty("--sl", L + (/px$/i.test(raw) ? "px" : ""));
+      LMAX = L * 1.5;
       YMIN = L * 0.3;
     }
     gl();
@@ -333,15 +341,15 @@
 
     function sim(h) {
       var g = 4200,
-        k = 420,
+        k = 240 /* makin kecil makin elastis */,
         R = L - g / k,
         d = Math.hypot(P.x, P.y) || 0.001,
         ux = P.x / d,
         uy = P.y / d,
         vr = V.x * ux + V.y * uy,
         f = -k * (d - R);
-      var ax = f * ux - 14 * vr * ux - 1.1 * (V.x - vr * ux),
-        ay = f * uy + g - 14 * vr * uy - 1.1 * (V.y - vr * uy);
+      var ax = f * ux - 8 * vr * ux - 0.7 * (V.x - vr * ux),
+        ay = f * uy + g - 8 * vr * uy - 0.7 * (V.y - vr * uy);
       if (drag && T) {
         ax += 520 * (T.x - P.x) - 38 * V.x;
         ay += 520 * (T.y - P.y) - 38 * V.y;
