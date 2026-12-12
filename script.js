@@ -246,19 +246,44 @@
       drag = false,
       vis = true,
       ph = 0,
-      pv = 0;
+      pv = 0,
+      ymin = 20; /* batas atas: kartu tidak boleh naik melewati titik ini */
+
+    var UP_LIMIT = 0.12; /* 0 = sejajar titik gantung, makin besar makin turun */
+    var VMAX = 2200; /* batas kecepatan supaya tidak "meledak" saat dilempar */
 
     function gl() {
-      L =
-        parseFloat(getComputedStyle(hero).getPropertyValue("--sl")) || 170;
+      L = parseFloat(getComputedStyle(hero).getPropertyValue("--sl")) || 170;
+      ymin = L * UP_LIMIT;
     }
     gl();
     addEventListener("resize", gl);
     if (red) P = { x: 0, y: L };
 
+    /* cegah browser HP menganggap drag kartu sebagai scroll halaman */
+    cd.style.touchAction = "none";
+
     function pr(e) {
       var r = anc.getBoundingClientRect();
       return { x: e.clientX - r.left, y: e.clientY - r.top };
+    }
+
+    /* batasi posisi & kecepatan: tali tidak bisa berputar ke atas/belakang */
+    function limit() {
+      if (P.y < ymin) {
+        P.y = ymin;
+        if (V.y < 0) V.y *= -0.15; /* pantul kecil, bukan berhenti kaku */
+      }
+      var sp = Math.hypot(V.x, V.y);
+      if (sp > VMAX) {
+        V.x *= VMAX / sp;
+        V.y *= VMAX / sp;
+      }
+    }
+
+    function release() {
+      drag = false;
+      T = null;
     }
 
     cd.addEventListener("pointerdown", function (e) {
@@ -280,12 +305,11 @@
         x *= m / d;
         y *= m / d;
       }
+      if (y < ymin) y = ymin; /* target drag juga tidak boleh di atas batas */
       T = { x: x, y: y };
     });
-    ["pointerup", "pointercancel"].forEach(function (n) {
-      cd.addEventListener(n, function () {
-        drag = false;
-      });
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (n) {
+      cd.addEventListener(n, release);
     });
 
     function sim(h) {
@@ -307,20 +331,35 @@
       V.y += ay * h;
       P.x += V.x * h;
       P.y += V.y * h;
+      limit();
     }
 
     var lt = performance.now();
     (function f(t) {
-      var dt = Math.min((t - lt) / 1000, 0.04);
+      var dt = Math.min((t - lt) / 1000, 0.033);
       lt = t;
-      if (!red && (vis || drag)) {
-        for (var i = 0; i < 6; i++) sim(dt / 6);
+
+      /* di luar layar & tidak di-drag: tidak perlu hitung/tulis DOM */
+      if (!vis && !drag) {
+        requestAnimationFrame(f);
+        return;
       }
+
+      if (!red) {
+        for (var i = 0; i < 8; i++) sim(dt / 8);
+      }
+
       var d = Math.hypot(P.x, P.y) || 1,
+        /* P.y >= ymin > 0, jadi sudut selalu di rentang -90°..90°
+           dan tidak ada lompatan di ±180° lagi */
         a = Math.atan2(-P.x, P.y);
-      pv += (-(ph - a) * 160 - pv * 13) * dt;
+
+      /* kait mengikuti sudut dengan pegas teredam, lewat selisih sudut terdekat */
+      var diff = a - ph;
+      pv += (diff * 160 - pv * 13) * dt;
       ph += pv * dt;
       if (red) ph = a;
+
       var sy = d / L,
         sx = Math.max(0.5, Math.min(1, Math.sqrt(1 / sy)));
       st.style.transform = "rotate(" + a + "rad) scale(" + sx + "," + sy + ")";
@@ -355,8 +394,8 @@
     var lw = 0,
       lh = 0,
       /* --- optimasi performa --- */
-      paused = false, /* tab tidak aktif -> animasi berhenti total */
-      lastT = 0, /* batasi ~60fps walau layar 120Hz */
+      paused = false /* tab tidak aktif -> animasi berhenti total */,
+      lastT = 0 /* batasi ~60fps walau layar 120Hz */,
       /* di layar sentuh, DPR & jumlah bintang diturunkan supaya ringan;
          secara visual tetap sama */
       touch = matchMedia("(hover:none)").matches,
@@ -743,8 +782,7 @@
     }
     fit();
     addEventListener("resize", fit);
-    if (document.fonts && document.fonts.ready)
-      document.fonts.ready.then(fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
   });
 
   /* ---------- kontak ---------- */
