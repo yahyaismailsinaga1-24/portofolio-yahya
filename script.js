@@ -239,6 +239,9 @@
     if (!anc || !st || !hk || !cd || !hero) return;
 
     var L = 170,
+      LMAX = L * 1.3 /* tali tidak bisa lebih panjang dari ini */,
+      YMIN = L * 0.3 /* kartu tidak bisa naik di atas batas ini */,
+      VMAX = 1800 /* batas kecepatan lemparan */,
       P = { x: 150, y: 90 },
       V = { x: 0, y: 0 },
       T = null,
@@ -246,21 +249,18 @@
       drag = false,
       vis = true,
       ph = 0,
-      pv = 0,
-      ymin = 20; /* batas atas: kartu tidak boleh naik melewati titik ini */
-
-    var UP_LIMIT = 0.12; /* 0 = sejajar titik gantung, makin besar makin turun */
-    var VMAX = 2200; /* batas kecepatan supaya tidak "meledak" saat dilempar */
+      pv = 0;
 
     function gl() {
       L = parseFloat(getComputedStyle(hero).getPropertyValue("--sl")) || 170;
-      ymin = L * UP_LIMIT;
+      LMAX = L * 1.3;
+      YMIN = L * 0.3;
     }
     gl();
     addEventListener("resize", gl);
     if (red) P = { x: 0, y: L };
 
-    /* cegah browser HP menganggap drag kartu sebagai scroll halaman */
+    /* cegah browser HP menganggap drag kartu sebagai scroll */
     cd.style.touchAction = "none";
 
     function pr(e) {
@@ -268,11 +268,38 @@
       return { x: e.clientX - r.left, y: e.clientY - r.top };
     }
 
-    /* batasi posisi & kecepatan: tali tidak bisa berputar ke atas/belakang */
+    /* jaga titik di dalam area: tidak di atas YMIN dan tidak lebih jauh dari LMAX */
+    function clampPos(p) {
+      if (p.y < YMIN) p.y = YMIN;
+      var d = Math.hypot(p.x, p.y);
+      if (d > LMAX) {
+        var s = LMAX / d;
+        p.x *= s;
+        p.y *= s;
+        if (p.y < YMIN) {
+          p.y = YMIN;
+          p.x =
+            (p.x < 0 ? -1 : 1) *
+            Math.sqrt(Math.max(LMAX * LMAX - YMIN * YMIN, 0));
+        }
+      }
+    }
+
     function limit() {
-      if (P.y < ymin) {
-        P.y = ymin;
-        if (V.y < 0) V.y *= -0.15; /* pantul kecil, bukan berhenti kaku */
+      var hitY = P.y < YMIN,
+        hitR = Math.hypot(P.x, P.y) > LMAX;
+      clampPos(P);
+      if (hitY && V.y < 0) V.y *= -0.15; /* pantul kecil di batas atas */
+      if (hitR) {
+        /* buang kecepatan yang mengarah keluar, seperti tali yang menegang */
+        var d = Math.hypot(P.x, P.y) || 1,
+          ux = P.x / d,
+          uy = P.y / d,
+          vr = V.x * ux + V.y * uy;
+        if (vr > 0) {
+          V.x -= vr * ux;
+          V.y -= vr * uy;
+        }
       }
       var sp = Math.hypot(V.x, V.y);
       if (sp > VMAX) {
@@ -296,17 +323,9 @@
     });
     cd.addEventListener("pointermove", function (e) {
       if (!drag) return;
-      var q = pr(e),
-        x = q.x + off.x,
-        y = q.y + off.y,
-        d = Math.hypot(x, y),
-        m = L * 2.7;
-      if (d > m) {
-        x *= m / d;
-        y *= m / d;
-      }
-      if (y < ymin) y = ymin; /* target drag juga tidak boleh di atas batas */
-      T = { x: x, y: y };
+      var q = pr(e);
+      T = { x: q.x + off.x, y: q.y + off.y };
+      clampPos(T);
     });
     ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (n) {
       cd.addEventListener(n, release);
@@ -339,7 +358,7 @@
       var dt = Math.min((t - lt) / 1000, 0.033);
       lt = t;
 
-      /* di luar layar & tidak di-drag: tidak perlu hitung/tulis DOM */
+      /* di luar layar dan tidak di-drag: lewati hitungan */
       if (!vis && !drag) {
         requestAnimationFrame(f);
         return;
@@ -350,13 +369,11 @@
       }
 
       var d = Math.hypot(P.x, P.y) || 1,
-        /* P.y >= ymin > 0, jadi sudut selalu di rentang -90°..90°
-           dan tidak ada lompatan di ±180° lagi */
-        a = Math.atan2(-P.x, P.y);
-
-      /* kait mengikuti sudut dengan pegas teredam, lewat selisih sudut terdekat */
-      var diff = a - ph;
-      pv += (diff * 160 - pv * 13) * dt;
+        a = Math.atan2(
+          -P.x,
+          P.y,
+        ); /* y selalu positif, tidak ada lompatan sudut */
+      pv += (-(ph - a) * 160 - pv * 13) * dt;
       ph += pv * dt;
       if (red) ph = a;
 
